@@ -275,8 +275,14 @@ fn DeviceBlock(d: DeviceView, connected: bool, offline: bool, send: Send) {
             );
             let many = d.functions.len() > 1;
             for f in d.functions.clone() {
-                if many && let Some(n) = f.name.clone() {
+                // Tek kontrollü adlı işlev tek satır: adı kontrolün adı olur (Nem 44 %).
+                let single = f.controls.len() == 1 && f.name.is_some();
+                if many && !single && let Some(n) = f.name.clone() {
                     Text(n, style = MaterialTheme::typography().label_large, modifier = Modifier.padding_hv(0.dp(), 4.dp()));
+                }
+                let mut f = f.clone();
+                if single {
+                    f.controls[0].label = f.name.clone();
                 }
                 // Art arda düğmeler yan yana.
                 let mut buttons: Vec<ControlView> = Vec::new();
