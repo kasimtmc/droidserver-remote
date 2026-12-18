@@ -6,7 +6,7 @@
 Önce MQTT: cihazlarınızı görün, canlı mesajları izleyin, komut gönderin. Aradaki aktarıcılar (Cloudflare, playit)
 içeriği göremez. Rust ve [KompozR](https://github.com/kasimtmc/KompozR) ile yazılır; Android ve Linux'ta aynı kod.
 
-> **Durum:** ilk sürüm hazırlanıyor.
+> **Durum:** ilk sürüm.
 
 ## Nasıl çalışır?
 

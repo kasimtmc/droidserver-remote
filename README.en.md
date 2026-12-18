@@ -7,7 +7,7 @@ A free client that connects to [DroidServer](https://plyground.org/droidserver/)
 (Cloudflare, playit) cannot read the content. Written in Rust with [KompozR](https://github.com/kasimtmc/KompozR); the
 same code on Android and Linux.
 
-> **Status:** first release in preparation.
+> **Status:** first release.
 
 ## How it works
 
