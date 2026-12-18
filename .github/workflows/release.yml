@@ -1,0 +1,138 @@
+name: Sürüm
+
+# `v1.2.3` etiketi: Android APK'ları (mimari başına, imzalı) ve Linux paketi GitHub sürümüne yüklenir.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sürüm (etiket Cargo.toml ile aynı olmalı)
+        id: v
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          if ! echo "$V" | grep -Eq '^[0-9]+\.[0-9]{1,2}\.[0-9]{1,2}(-[A-Za-z]*\.?[0-9]*)?$'; then
+            echo "::error::Geçersiz sürüm: $V"; exit 1
+          fi
+          C="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          if [ "$C" != "$V" ]; then echo "::error::Etiket $V, Cargo.toml $C"; exit 1; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          case "$V" in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac >> "$GITHUB_OUTPUT"
+
+  android:
+    needs: version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: İmza anahtarı
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then echo "::error::ANDROID_KEYSTORE_BASE64 secret'ı tanımlı değil"; exit 1; fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - name: cargo-ndk ve NDK
+        run: |
+          cargo install cargo-ndk --version 4.1.2 --locked
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" > /dev/null
+
+      - name: Derleme
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: >-
+          ./gradlew --no-daemon assembleRelease -PappVersion=${{ needs.version.outputs.version }}
+          -Pkompozr.abis=arm64-v8a,x86_64 -Pkompozr.splitAbis=true
+
+      - name: APK'lar, imza denetimi
+        run: |
+          V="${{ needs.version.outputs.version }}"
+          mkdir -p dist
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          for abi in arm64-v8a x86_64; do
+            f="dist/droidserver-remote-$V-android-$abi.apk"
+            cp "android/app/build/outputs/apk/release/app-$abi-release.apk" "$f"
+            "$BT/apksigner" verify --print-certs "$f" | grep -v "^WARNING"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/
+
+      - name: İmza anahtarını sil
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+  linux:
+    needs: version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux
+      - run: cargo build --release --locked
+      - name: Paket
+        run: |
+          V="${{ needs.version.outputs.version }}"
+          B=target/release/droidserver-remote
+          ldd "$B"
+          # (TLS kütüphanesi ikiliye gömülü olmalı)
+          if ldd "$B" | grep -Eq 'awslc|libssl|libcrypto'; then echo "::error::ikili sistemin TLS kütüphanesine bağlı"; exit 1; fi
+          D="droidserver-remote-$V"
+          mkdir -p "pkg/$D" dist
+          strip -o "pkg/$D/droidserver-remote" "$B"
+          cp packaging/linux/droidserver-remote.desktop "pkg/$D/"
+          cp icons/icon-256.png "pkg/$D/droidserver-remote.png"
+          cp LICENSE README.md README.en.md "pkg/$D/"
+          tar -C pkg -czf "dist/droidserver-remote-$V-linux-x86_64.tar.gz" "$D"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/
+
+  release:
+    needs: [version, android, linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Sürüme yükle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ needs.version.outputs.version }}"
+          (cd dist && sha256sum * > SHA256SUMS)
+          FLAGS="--generate-notes --repo $GITHUB_REPOSITORY --target $GITHUB_SHA"
+          if [ "${{ needs.version.outputs.prerelease }}" = "true" ]; then FLAGS="$FLAGS --prerelease"; fi
+          gh release create "v$V" dist/* --title "DroidServer Remote $V" $FLAGS

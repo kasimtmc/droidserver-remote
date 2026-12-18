@@ -1,0 +1,36 @@
+[package]
+name = "droidserver-remote"
+description = "DroidServer Remote, a KompozR app"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+droidserver-remote-core = { path = "core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+kompoz = { git = "https://github.com/kasimtmc/KompozR", tag = "v0.2.0" }
+
+# The program's Windows resources (its icon, its manifest: per-monitor DPI, UTF-8; its version): kompoz-platform's
+# build helper alone (no platforms).
+[build-dependencies]
+kompoz-platform = { git = "https://github.com/kasimtmc/KompozR", tag = "v0.2.0", default-features = false }
+
+# What the packages say of the app (`cargo xtask package <platform> --manifest-path Cargo.toml` from KompozR): its
+# name, its id (reverse DNS, yours: the desktop entry's, AppStream's, Flatpak's, macOS's bundle's, Android's), its
+# icons, its menu categories (freedesktop's), the files it reads beside its program, its own license files.
+[package.metadata.kompoz]
+name = "DroidServer Remote"
+id = "com.plyg.droidserver.remote"
+summary = "End-to-end encrypted remote for DroidServer: MQTT devices, commands, live topics"
+icons = ["icons/icon-16.png", "icons/icon-32.png", "icons/icon-48.png", "icons/icon-256.png"]
+categories = ["Network", "Utility"]
+
+# A workspace of its own (not a member of a workspace above it); core/ is the UI-free core (its tests run without KompozR).
+[workspace]
+members = [".", "core"]
+
+# Android's library (cargo-ndk's build, `android/`): optimized as a release build, its line tables kept for the backtraces a panic logs.
+[profile.android]
+inherits = "release"
+debug = "line-tables-only"

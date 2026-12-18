@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=DroidServer Remote
+Comment=End-to-end encrypted remote for DroidServer: MQTT devices, commands, live topics
+Comment[tr]=DroidServer için uçtan uca şifreli uzaktan erişim: MQTT cihazları, komutlar, canlı konular
+Exec=droidserver-remote
+Icon=droidserver-remote
+Terminal=false
+Categories=Network;Utility;

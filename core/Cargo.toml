@@ -1,0 +1,18 @@
+[package]
+name = "droidserver-remote-core"
+description = "DroidServer Remote's core: pairing, the Noise channel (TCP or WebSocket), its streams and a small MQTT client"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Noise (Noise_IK_25519_ChaChaPoly_BLAKE2s): no crypto of our own.
+snow = "0.10"
+base64 = "0.22"
+# Cloudflare: WebSocket over TLS (rustls with ring, Mozilla's roots; no system TLS library).
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+webpki-roots = "1"
