@@ -74,6 +74,14 @@ pub fn PairScreen(settings: Settings, on_back: Option<Rc<dyn Fn()>>, on_paired: 
                         "Bağlantı uçtan uca şifrelidir: aradaki Cloudflare ya da playit içeriği göremez. Bu cihazın anahtarı yalnız bu cihazda kalır; telefondan istediğiniz an iptal edebilirsiniz.",
                         style = MaterialTheme::typography().body_small,
                     );
+                    // Önce ad, sonra metin: yapıştırınca klavye açıkken "Eşleştir" metnin hemen altında görünür.
+                    StringOutlinedTextField(
+                        device,
+                        { device = it },
+                        modifier = Modifier.fill_max_width(),
+                        label = slot(kompozable_lambda!(|| Text("Bu cihazın adı"))),
+                        single_line = true,
+                    );
                     StringOutlinedTextField(
                         text,
                         { text = it },
@@ -81,13 +89,7 @@ pub fn PairScreen(settings: Settings, on_back: Option<Rc<dyn Fn()>>, on_paired: 
                         label = slot(kompozable_lambda!(|| Text("Eşleştirme metni"))),
                         placeholder = slot(kompozable_lambda!(|| Text("dsremote://pair?…"))),
                         min_lines = 3,
-                    );
-                    StringOutlinedTextField(
-                        device,
-                        { device = it },
-                        modifier = Modifier.fill_max_width(),
-                        label = slot(kompozable_lambda!(|| Text("Bu cihazın adı"))),
-                        single_line = true,
+                        max_lines = 3,
                     );
                     if let Some(m) = message.clone() {
                         Text(m, color = MaterialTheme::color_scheme().error);
