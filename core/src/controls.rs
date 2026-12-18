@@ -1,10 +1,11 @@
-//! Ev görünümü: MQTT mesajlarından odalar ve öğeler (anahtar, sensör, alarm, kombi).
+//! Alanım: bir sunucunun alanındaki bölümler ve öğeler (anahtar, lamba, sensör, alarm, termostat), MQTT mesajlarından.
+//! Alanın adı sunucunun adıdır; bölümlerin adı kullanıcınındır (salon, kat, depo, sera…). Burada hiçbir ad varsayılmaz.
 //!
 //! İki kaynak:
-//! 1. **Home Assistant keşfi:** cihaz `homeassistant/<tür>/[<düğüm>/]<id>/config` konusuna (tutulan) bir JSON yayınlar;
-//!    tür (`switch`, `light`, `sensor`, `binary_sensor`, `climate`), ad, oda (`device.suggested_area`), birim ve konular
+//! 1. **Controls Assistant keşfi:** cihaz `homeassistant/<tür>/[<düğüm>/]<id>/config` konusuna (tutulan) bir JSON yayınlar;
+//!    tür (`switch`, `light`, `sensor`, `binary_sensor`, `climate`), ad, bölüm (`device.suggested_area`), birim ve konular
 //!    buradadır. ESPHome ve Tasmota'nın kısaltmalı anahtarları (`stat_t`, `cmd_t`, `~` …) da okunur.
-//! 2. **Konu adından tahmin:** keşfi olmayan `<…>/<oda>/<öğe>` konuları. `on`/`off` anahtar (komut `<konu>/set`'e),
+//! 2. **Konu adından tahmin:** keşfi olmayan `<…>/<bölüm>/<öğe>` konuları; ad konudaki gibi kalır. `on`/`off` anahtar (komut `<konu>/set`'e),
 //!    sayı sensör; duman, hareket, kapı gibi adlar alarm. Birim addan tahmin edilir (sıcaklık → °C, nem → %).
 //!
 //! Durum her konunun son içeriğinden okunur; keşif ve durum hangi sırayla gelirse gelsin aynı sonuç çıkar.
@@ -15,17 +16,18 @@ use std::collections::{BTreeMap, HashMap};
 const DISCOVERY: &str = "homeassistant/";
 /// Tahmin edilen anahtarlara komut bu ekle gider.
 pub const SET_SUFFIX: &str = "/set";
-const OTHER_ROOM: &str = "Diğer";
+/// Bölümü olmayan öğeler.
+const UNSECTIONED: &str = "Bölümsüz";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ItemKind {
-    /// Aç/kapa (lamba, priz). `on`: bilinmiyorsa `None`.
-    Switch { on: Option<bool> },
+    /// Aç/kapa. `light`: keşifte lamba (`light`) olarak tanımlı. `on`: bilinmiyorsa `None`.
+    Switch { on: Option<bool>, light: bool },
     /// Değer okuyan sensör.
     Sensor { value: Option<String>, unit: Option<String>, class: Option<String> },
     /// Açık/kapalı sensör (duman, hareket, kapı). `on`: alarm durumu.
     Binary { on: Option<bool>, class: Option<String> },
-    /// Kombi / termostat.
+    /// Termostat.
     Climate {
         current: Option<f64>,
         target: Option<f64>,
@@ -48,7 +50,7 @@ pub struct Item {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Room {
+pub struct Section {
     pub name: String,
     pub items: Vec<Item>,
 }
@@ -75,7 +77,7 @@ enum Component {
 struct Entity {
     component: Component,
     name: String,
-    room: String,
+    section: String,
     state_topic: Option<String>,
     value_template: Option<String>,
     command_topic: Option<String>,
@@ -86,7 +88,7 @@ struct Entity {
     json_schema: bool,
     unit: Option<String>,
     class: Option<String>,
-    // kombi
+    // termostat
     current_topic: Option<String>,
     current_template: Option<String>,
     target_topic: Option<String>,
@@ -120,18 +122,18 @@ impl Entity {
     }
 }
 
-/// Bilinen MQTT konularından ev.
+/// Bilinen MQTT konularından bölümler ve öğeler.
 #[derive(Debug, Default, Clone)]
-pub struct Home {
+pub struct Controls {
     /// Keşif konusu → öğe.
     entities: BTreeMap<String, Entity>,
     /// Her konunun son içeriği.
     last: HashMap<String, Vec<u8>>,
 }
 
-impl Home {
-    pub fn new() -> Home {
-        Home::default()
+impl Controls {
+    pub fn new() -> Controls {
+        Controls::default()
     }
 
     /// Gelen mesajı işler; görünüm değiştiyse `true`.
@@ -167,32 +169,32 @@ impl Home {
         self.text(topic, template)?.trim().parse().ok()
     }
 
-    /// Odalar (ada göre, "Diğer" en sonda) ve içindeki öğeler (kombi, anahtarlar, sensörler, alarmlar).
-    pub fn rooms(&self) -> Vec<Room> {
-        let mut rooms: BTreeMap<String, Vec<Item>> = BTreeMap::new();
+    /// Bölümler (ada göre, "Bölümsüz" en sonda) ve içindeki öğeler (termostat, anahtarlar, sensörler, alarmlar).
+    pub fn sections(&self) -> Vec<Section> {
+        let mut sections: BTreeMap<String, Vec<Item>> = BTreeMap::new();
         let mut claimed: Vec<&String> = Vec::new();
         for (key, e) in &self.entities {
             claimed.extend(e.topics());
-            rooms.entry(e.room.clone()).or_default().push(self.resolve(key, e));
+            sections.entry(e.section.clone()).or_default().push(self.resolve(key, e));
         }
         for (topic, payload) in &self.last {
             if topic.starts_with(DISCOVERY) || topic.ends_with(SET_SUFFIX) || claimed.contains(&topic) {
                 continue;
             }
-            if let Some((room, item)) = guess(topic, payload) {
-                // "yatak_odasi" keşifteki "Yatak odası" odasına katılır.
-                let room = rooms.keys().find(|r| fold(r) == fold(&room)).cloned().unwrap_or(room);
-                rooms.entry(room).or_default().push(item);
+            if let Some((section, item)) = guess(topic, payload) {
+                // "yatak_odasi" keşifteki "Yatak odası" bölümüne katılır.
+                let section = sections.keys().find(|r| fold(r) == fold(&section)).cloned().unwrap_or(section);
+                sections.entry(section).or_default().push(item);
             }
         }
-        let mut out: Vec<Room> = rooms
+        let mut out: Vec<Section> = sections
             .into_iter()
             .map(|(name, mut items)| {
                 items.sort_by(|a, b| order(&a.kind).cmp(&order(&b.kind)).then_with(|| a.name.cmp(&b.name)));
-                Room { name, items }
+                Section { name, items }
             })
             .collect();
-        out.sort_by_key(|r| r.name == OTHER_ROOM);
+        out.sort_by_key(|r| r.name == UNSECTIONED);
         out
     }
 
@@ -217,7 +219,7 @@ impl Home {
                 } else {
                     state
                 };
-                ItemKind::Switch { on: flag(s) }
+                ItemKind::Switch { on: flag(s), light: e.component == Component::Light }
             }
             Component::Binary => ItemKind::Binary { on: flag(state), class: e.class.clone() },
             Component::Sensor => ItemKind::Sensor { value: state, unit: e.unit.clone(), class: e.class.clone() },
@@ -390,7 +392,7 @@ fn parse_discovery(topic: &str, payload: &[u8]) -> Option<Entity> {
     };
     let id = parts[parts.len() - 2].to_string();
     let name = s("name").or_else(|| dev("name").map(str::to_string)).unwrap_or_else(|| pretty(&id));
-    let room = dev("suggested_area").map(str::to_string).unwrap_or_else(|| OTHER_ROOM.to_string());
+    let section = dev("suggested_area").map(str::to_string).unwrap_or_else(|| UNSECTIONED.to_string());
     let payload_on = s("payload_on").unwrap_or_else(|| "ON".into());
     let payload_off = s("payload_off").unwrap_or_else(|| "OFF".into());
     let modes = c
@@ -425,7 +427,7 @@ fn parse_discovery(topic: &str, payload: &[u8]) -> Option<Entity> {
         step: f("temp_step", 0.5).max(0.1),
         component,
         name,
-        room,
+        section,
     })
 }
 
@@ -447,42 +449,9 @@ fn fold(s: &str) -> String {
         .collect()
 }
 
-/// Konu adlarında sık geçen, Türkçe harfsiz yazılmış sözcükler.
-const WORDS: &[(&str, &str)] = &[
-    ("sicaklik", "sıcaklık"),
-    ("isik", "ışık"),
-    ("odasi", "odası"),
-    ("kapisi", "kapısı"),
-    ("kapi", "kapı"),
-    ("aspirator", "aspiratör"),
-    ("sizinti", "sızıntı"),
-    ("basinc", "basınç"),
-    ("guc", "güç"),
-    ("cocuk", "çocuk"),
-    ("calisma", "çalışma"),
-    ("bahce", "bahçe"),
-    ("kosk", "köşk"),
-    ("sofben", "şofben"),
-    ("isitici", "ısıtıcı"),
-    ("buzdolabi", "buzdolabı"),
-    ("camasir", "çamaşır"),
-    ("bulasik", "bulaşık"),
-    ("giris", "giriş"),
-];
-
-/// `yatak_odasi` → `Yatak odası`.
+/// `yatak_odasi` → `Yatak odasi`: yalnız ayraçlar boşluk, ilk harf büyük; sözcüklere dokunulmaz.
 fn pretty(s: &str) -> String {
-    let s = s
-        .split(['_', '-'])
-        .map(|w| {
-            WORDS
-                .iter()
-                .find(|(a, _)| w.eq_ignore_ascii_case(a))
-                .map(|(_, b)| b.to_string())
-                .unwrap_or_else(|| w.to_string())
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
+    let s = s.replace(['_', '-'], " ");
     let mut c = s.chars();
     match c.next() {
         Some('i') => format!("İ{}", c.as_str()),
@@ -491,23 +460,24 @@ fn pretty(s: &str) -> String {
     }
 }
 
-const ALARMS: &[&str] = &[
-    "duman",
-    "smoke",
-    "gaz",
-    "gas",
-    "hareket",
-    "motion",
-    "kapi",
-    "kapı",
-    "door",
-    "pencere",
-    "window",
-    "su",
-    "sizinti",
-    "sızıntı",
-    "leak",
-    "alarm",
+/// Açık/kapalı sensör adları ve Controls Assistant sınıfları.
+const ALARMS: &[(&str, &str)] = &[
+    ("duman", "smoke"),
+    ("smoke", "smoke"),
+    ("gaz", "gas"),
+    ("gas", "gas"),
+    ("hareket", "motion"),
+    ("motion", "motion"),
+    ("kapi", "opening"),
+    ("kapı", "opening"),
+    ("door", "opening"),
+    ("pencere", "opening"),
+    ("window", "opening"),
+    ("su", "moisture"),
+    ("sizinti", "moisture"),
+    ("sızıntı", "moisture"),
+    ("leak", "moisture"),
+    ("alarm", "safety"),
 ];
 
 /// Addan birim ve sınıf.
@@ -533,19 +503,22 @@ fn unit_of(name: &str) -> (Option<&'static str>, Option<&'static str>) {
     }
 }
 
-/// Keşfi olmayan konudan öğe: `<…>/<oda>/<öğe>`.
+/// Keşfi olmayan konudan öğe: `<…>/<bölüm>/<öğe>`.
 fn guess(topic: &str, payload: &[u8]) -> Option<(String, Item)> {
     let parts: Vec<&str> = topic.split('/').filter(|p| !p.is_empty()).collect();
     if parts.len() < 2 {
         return None;
     }
-    let (room, item) = (parts[parts.len() - 2], parts[parts.len() - 1]);
+    let (section, item) = (parts[parts.len() - 2], parts[parts.len() - 1]);
     let text = String::from_utf8_lossy(payload).trim().to_string();
     // "balkon_kapisi", "mutfak_duman": parçalardan biri alarm adıyla başlıyorsa (kısa adlar yalnız tam eşleşir).
     let lower = item.to_lowercase();
-    let alarm = lower
-        .split(['_', '-'])
-        .any(|part| ALARMS.iter().any(|a| part == *a || (a.chars().count() >= 4 && part.starts_with(a))));
+    let alarm = lower.split(['_', '-']).find_map(|part| {
+        ALARMS
+            .iter()
+            .find(|(a, _)| part == *a || (a.chars().count() >= 4 && part.starts_with(a)))
+            .map(|(_, class)| class.to_string())
+    });
     let (unit, class) = unit_of(item);
     let number = text.parse::<f64>().ok().or_else(|| {
         // {"c":21.5} gibi tek sayılı JSON.
@@ -553,9 +526,9 @@ fn guess(topic: &str, payload: &[u8]) -> Option<(String, Item)> {
         o.values().find_map(Value::as_f64)
     });
     let (kind, controllable) = match (truthy(&text), number) {
-        (Some(on), _) if alarm => (ItemKind::Binary { on: Some(on), class: None }, false),
-        (Some(on), None) => (ItemKind::Switch { on: Some(on) }, true),
-        (_, Some(v)) if alarm => (ItemKind::Binary { on: Some(v != 0.0), class: None }, false),
+        (Some(on), _) if alarm.is_some() => (ItemKind::Binary { on: Some(on), class: alarm }, false),
+        (Some(on), None) => (ItemKind::Switch { on: Some(on), light: false }, true),
+        (_, Some(v)) if alarm.is_some() => (ItemKind::Binary { on: Some(v != 0.0), class: alarm }, false),
         (_, Some(v)) => (
             ItemKind::Sensor {
                 value: Some(format_number(v)),
@@ -566,23 +539,24 @@ fn guess(topic: &str, payload: &[u8]) -> Option<(String, Item)> {
         ),
         _ => (ItemKind::Sensor { value: Some(text), unit: None, class: None }, false),
     };
-    Some((pretty(room), Item { key: topic.to_string(), name: pretty(item), kind, controllable }))
+    Some((pretty(section), Item { key: topic.to_string(), name: pretty(item), kind, controllable }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn home(msgs: &[(&str, &str)]) -> Home {
-        let mut h = Home::new();
+    fn home(msgs: &[(&str, &str)]) -> Controls {
+        let mut h = Controls::new();
         for (t, p) in msgs {
             h.ingest(t, p.as_bytes());
         }
         h
     }
 
-    fn item<'a>(rooms: &'a [Room], room: &str, name: &str) -> &'a Item {
-        let r = rooms.iter().find(|r| r.name == room).unwrap_or_else(|| panic!("oda yok: {room} {rooms:?}"));
+    fn item<'a>(sections: &'a [Section], section: &str, name: &str) -> &'a Item {
+        let r =
+            sections.iter().find(|r| r.name == section).unwrap_or_else(|| panic!("bölüm yok: {section} {sections:?}"));
         r.items.iter().find(|i| i.name == name).unwrap_or_else(|| panic!("öğe yok: {name} {r:?}"))
     }
 
@@ -596,13 +570,13 @@ mod tests {
                 r#"{"~":"esp/salon/lamba","name":"Tavan lambası","stat_t":"~/state","cmd_t":"~/set","dev":{"name":"Salon ESP","sa":"Salon"}}"#,
             ),
         ]);
-        let rooms = h.rooms();
-        let i = item(&rooms, "Salon", "Tavan lambası");
-        assert_eq!(i.kind, ItemKind::Switch { on: Some(true) });
+        let sections = h.sections();
+        let i = item(&sections, "Salon", "Tavan lambası");
+        assert_eq!(i.kind, ItemKind::Switch { on: Some(true), light: false });
         assert!(i.controllable);
         assert_eq!(h.command(&i.key, &Action::Switch(false)), Some(("esp/salon/lamba/set".into(), "OFF".into())));
         // Keşfin durum konusu tahmin edilen öğe olarak ikinci kez görünmez.
-        assert_eq!(rooms.iter().map(|r| r.items.len()).sum::<usize>(), 1);
+        assert_eq!(sections.iter().map(|r| r.items.len()).sum::<usize>(), 1);
     }
 
     #[test]
@@ -619,16 +593,16 @@ mod tests {
             ),
             ("ev/mutfak/duman", "0"),
         ]);
-        let rooms = h.rooms();
+        let sections = h.sections();
         assert_eq!(
-            item(&rooms, "Banyo", "Nem").kind,
+            item(&sections, "Banyo", "Nem").kind,
             ItemKind::Sensor { value: Some("71.5".into()), unit: Some("%".into()), class: Some("humidity".into()) }
         );
         assert_eq!(
-            item(&rooms, "Mutfak", "Duman").kind,
+            item(&sections, "Mutfak", "Duman").kind,
             ItemKind::Binary { on: Some(false), class: Some("smoke".into()) }
         );
-        assert!(!item(&rooms, "Mutfak", "Duman").controllable);
+        assert!(!item(&sections, "Mutfak", "Duman").controllable);
     }
 
     #[test]
@@ -643,8 +617,8 @@ mod tests {
             ("ev/kombi/oda", "19.8"),
             ("ev/kombi/durum", "heating"),
         ]);
-        let rooms = h.rooms();
-        let k = item(&rooms, "Salon", "Kombi");
+        let sections = h.sections();
+        let k = item(&sections, "Salon", "Kombi");
         assert_eq!(
             k.kind,
             ItemKind::Climate {
@@ -674,19 +648,19 @@ mod tests {
             ),
             ("z2m/abajur", r#"{"state":"OFF","brightness":120}"#),
         ]);
-        let rooms = h.rooms();
-        let i = item(&rooms, "Yatak odası", "Abajur");
-        assert_eq!(i.kind, ItemKind::Switch { on: Some(false) });
+        let sections = h.sections();
+        let i = item(&sections, "Yatak odası", "Abajur");
+        assert_eq!(i.kind, ItemKind::Switch { on: Some(false), light: true });
         assert_eq!(
             h.command(&i.key, &Action::Switch(true)),
             Some(("z2m/abajur/set".into(), r#"{"state":"ON"}"#.into()))
         );
         assert!(h.ingest("homeassistant/light/yatak/config", b""));
         // Keşif gidince durum konusu tahmine düşer (JSON, sayılı alanıyla sensör).
-        let rooms = h.rooms();
-        assert!(rooms.iter().all(|r| r.name != "Yatak odası"));
+        let sections = h.sections();
+        assert!(sections.iter().all(|r| r.name != "Yatak odası"));
         assert_eq!(
-            item(&rooms, "Z2m", "Abajur").kind,
+            item(&sections, "Z2m", "Abajur").kind,
             ItemKind::Sensor { value: Some("120".into()), unit: None, class: None }
         );
     }
@@ -703,28 +677,34 @@ mod tests {
             ("$SYS/broker", "x"),
             ("tek", "1"),
         ]);
-        let rooms = h.rooms();
-        assert_eq!(rooms.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["Mutfak", "Salon", "Yatak odası"]);
-        let l = item(&rooms, "Salon", "Lamba");
-        assert_eq!((l.kind.clone(), l.controllable), (ItemKind::Switch { on: Some(true) }, true));
+        let sections = h.sections();
+        assert_eq!(sections.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["Mutfak", "Salon", "Yatak odasi"]);
+        let l = item(&sections, "Salon", "Lamba");
+        assert_eq!((l.kind.clone(), l.controllable), (ItemKind::Switch { on: Some(true), light: false }, true));
         assert_eq!(h.command(&l.key, &Action::Switch(false)), Some(("ev/salon/lamba/set".into(), "off".into())));
         assert_eq!(
-            item(&rooms, "Salon", "Sıcaklık").kind,
+            item(&sections, "Salon", "Sicaklik").kind,
             ItemKind::Sensor {
                 value: Some("22.4".into()), unit: Some("°C".into()), class: Some("temperature".into())
             }
         );
         assert_eq!(
-            item(&rooms, "Yatak odası", "Nem").kind,
+            item(&sections, "Yatak odasi", "Nem").kind,
             ItemKind::Sensor { value: Some("48".into()), unit: Some("%".into()), class: Some("humidity".into()) }
         );
-        assert_eq!(item(&rooms, "Mutfak", "Duman").kind, ItemKind::Binary { on: Some(false), class: None });
-        assert_eq!(item(&rooms, "Salon", "Balkon kapısı").kind, ItemKind::Binary { on: Some(true), class: None });
+        assert_eq!(
+            item(&sections, "Mutfak", "Duman").kind,
+            ItemKind::Binary { on: Some(false), class: Some("smoke".into()) }
+        );
+        assert_eq!(
+            item(&sections, "Salon", "Balkon kapisi").kind,
+            ItemKind::Binary { on: Some(true), class: Some("opening".into()) }
+        );
         // Salon: önce anahtar, sonra sensör.
-        let salon = rooms.iter().find(|r| r.name == "Salon").unwrap();
+        let salon = sections.iter().find(|r| r.name == "Salon").unwrap();
         assert_eq!(
             salon.items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(),
-            ["Lamba", "Sıcaklık", "Balkon kapısı"]
+            ["Lamba", "Sicaklik", "Balkon kapisi"]
         );
     }
 
@@ -735,10 +715,10 @@ mod tests {
             ("x/y", "20"),
             ("ev/yatak_odasi/lamba", "off"),
         ]);
-        let rooms = h.rooms();
-        assert_eq!(rooms.len(), 1);
-        assert_eq!(rooms[0].name, "Yatak odası");
-        assert_eq!(rooms[0].items.len(), 2);
+        let sections = h.sections();
+        assert_eq!(sections.len(), 1);
+        assert_eq!(sections[0].name, "Yatak odası");
+        assert_eq!(sections[0].items.len(), 2);
     }
 
     #[test]
@@ -750,7 +730,7 @@ mod tests {
 
     #[test]
     fn ingest_reports_changes() {
-        let mut h = Home::new();
+        let mut h = Controls::new();
         assert!(h.ingest("ev/salon/lamba", b"on"));
         assert!(!h.ingest("ev/salon/lamba", b"on"));
         assert!(h.ingest("ev/salon/lamba", b"off"));

@@ -6,8 +6,8 @@
 //! Kendi kriptomuz yoktur: Noise `snow` ile, TLS (yalnız Cloudflare'in WebSocket'i için) `rustls` ile.
 
 pub mod channel;
+pub mod controls;
 pub mod error;
-pub mod home;
 pub mod mqtt;
 pub mod pairing;
 pub mod remote;

@@ -1,13 +1,14 @@
-//! "Ev" sekmesi: odalar ve öğeleri (kombi kartı, anahtarlar, sensör değerleri, alarmlar). Öğeler Home Assistant
-//! keşfinden, DroidServer'da tanımlananlardan (onlar da keşif olarak yayınlanır) ya da konu adından gelir.
+//! "Alanım" sekmesi: sunucunun alanındaki bölümler ve öğeleri (termostat kartı, anahtarlar, sensör değerleri, alarmlar).
+//! Öğeler Home Assistant keşfinden, DroidServer'da tanımlananlardan (onlar da keşif olarak yayınlanır) ya da konu adından
+//! gelir. Adlar kullanıcınındır; simge ve metin yalnız öğenin türünden ve sınıfından seçilir.
 
 use crate::session::{Link, Session, Snapshot};
 use crate::ui::slot;
-use droidserver_remote_core::home::{Action, Item, ItemKind, format_number};
+use droidserver_remote_core::controls::{Action, Item, ItemKind, format_number};
 use kompoz::prelude::*;
 use std::rc::Rc;
 
-/// Kombi kiplerinin Türkçesi.
+/// Termostat kiplerinin Türkçesi.
 fn mode_label(m: &str) -> String {
     match m {
         "off" => "Kapalı",
@@ -33,55 +34,46 @@ fn action_label(a: &str) -> String {
     .to_string()
 }
 
-fn switch_icon(name: &str) -> ImageVector {
-    let n = name.to_lowercase();
-    if ["lamba", "ışık", "isik", "abajur", "avize", "light", "led"].iter().any(|w| n.contains(w)) {
-        Icons::Filled::Lightbulb()
-    } else {
-        Icons::Filled::PowerSettingsNew()
-    }
-}
-
-fn sensor_icon(class: Option<&str>, name: &str) -> ImageVector {
-    let n = name.to_lowercase();
+fn sensor_icon(class: Option<&str>) -> ImageVector {
     match class {
         Some("temperature") => Icons::Filled::DeviceThermostat(),
-        Some("humidity") => Icons::Filled::WaterDrop(),
-        _ if n.contains("sıcak") || n.contains("sicak") || n.contains("temp") => Icons::Filled::DeviceThermostat(),
-        _ if n.contains("nem") || n.contains("humid") => Icons::Filled::WaterDrop(),
+        Some("humidity" | "moisture") => Icons::Filled::WaterDrop(),
         _ => Icons::Filled::Sensors(),
     }
 }
 
-fn binary_text(on: Option<bool>, class: Option<&str>, name: &str) -> (&'static str, bool) {
-    let n = name.to_lowercase();
-    let door = matches!(class, Some("door" | "window" | "opening"))
-        || n.contains("kapı")
-        || n.contains("kapi")
-        || n.contains("pencere");
-    match (on, door) {
-        (None, _) => ("bilinmiyor", false),
-        (Some(true), true) => ("açık", true),
-        (Some(false), true) => ("kapalı", false),
-        (Some(true), false) => ("algılandı!", true),
-        (Some(false), false) => ("normal", false),
+/// Açık/kapalı sensörün metni ve alarm olup olmadığı; yalnız sınıfa bakılır.
+fn binary_text(on: Option<bool>, class: Option<&str>) -> (&'static str, bool) {
+    let opening = matches!(class, Some("door" | "window" | "opening" | "garage_door" | "lock"));
+    let alarm = matches!(
+        class,
+        Some("smoke" | "gas" | "carbon_monoxide" | "moisture" | "motion" | "safety" | "problem" | "tamper")
+    );
+    match on {
+        None => ("bilinmiyor", false),
+        Some(true) if opening => ("açık", true),
+        Some(false) if opening => ("kapalı", false),
+        Some(true) if alarm => ("algılandı!", true),
+        Some(false) if alarm => ("normal", false),
+        Some(true) => ("açık", false),
+        Some(false) => ("kapalı", false),
     }
 }
 
 #[kompozable]
-pub fn HomeView(snap: Snapshot, session: Rc<Session>) {
+pub fn ControlsView(snap: Snapshot, session: Rc<Session>) {
     let connected = matches!(snap.link, Link::Connected(_));
     let error = remember(mutable_state_of(None::<String>));
     let send: Rc<dyn Fn(String, Action)> = {
         let (session, error) = (session.clone(), error.clone());
         Rc::new(move |key: String, action: Action| error.set(session.command(&key, &action).err()))
     };
-    if snap.rooms.is_empty() {
+    if snap.sections.is_empty() {
         Text(
             if connected {
-                "Henüz ev öğesi yok. Telefonda DroidServer → MQTT → Ev'den odalar ve öğeler tanımlayın; Home Assistant keşfi yayınlayan cihazlar (ESPHome, Tasmota, Zigbee2MQTT) ve ev/<oda>/<öğe> biçimindeki konular kendiliğinden görünür."
+                "Henüz öğe yok. Telefonda DroidServer → MQTT → Alanım'dan bölümler ve öğeler tanımlayın; Home Assistant keşfi yayınlayan cihazlar (ESPHome, Tasmota, Zigbee2MQTT) ve <bölüm>/<öğe> biçimindeki konular kendiliğinden görünür."
             } else {
-                "Bağlanınca evdeki öğeler burada görünür."
+                "Bağlanınca alanınızdaki öğeler burada görünür."
             },
             modifier = Modifier.padding(16.dp()),
         );
@@ -101,8 +93,8 @@ pub fn HomeView(snap: Snapshot, session: Rc<Session>) {
                     },
                 );
             }
-            for room in snap.rooms.clone() {
-                let name = room.name.clone();
+            for section in snap.sections.clone() {
+                let name = section.name.clone();
                 list.item(
                     content = {
                         Text(
@@ -112,9 +104,9 @@ pub fn HomeView(snap: Snapshot, session: Rc<Session>) {
                         );
                     },
                 );
-                for item in room.items {
+                for item in section.items {
                     let send = send.clone();
-                    list.item(content = { HomeItem(item.clone(), connected, send.clone()) });
+                    list.item(content = { ControlItem(item.clone(), connected, send.clone()) });
                 }
             }
         },
@@ -122,12 +114,12 @@ pub fn HomeView(snap: Snapshot, session: Rc<Session>) {
 }
 
 #[kompozable]
-fn HomeItem(item: Item, connected: bool, send: Rc<dyn Fn(String, Action)>) {
+fn ControlItem(item: Item, connected: bool, send: Rc<dyn Fn(String, Action)>) {
     let name = item.name.clone();
     match item.kind.clone() {
-        ItemKind::Switch { on } => {
+        ItemKind::Switch { on, light } => {
             let (key, enabled) = (item.key.clone(), connected && item.controllable);
-            let icon = switch_icon(&name);
+            let icon = if light { Icons::Filled::Lightbulb() } else { Icons::Filled::PowerSettingsNew() };
             ListItem(
                 headline_content = { Text(name.clone()) },
                 supporting_content = slot(kompozable_lambda!(move || Text(match on {
@@ -147,7 +139,7 @@ fn HomeItem(item: Item, connected: bool, send: Rc<dyn Fn(String, Action)>) {
             );
         }
         ItemKind::Sensor { value, unit, class } => {
-            let icon = sensor_icon(class.as_deref(), &name);
+            let icon = sensor_icon(class.as_deref());
             let text = match (value, unit) {
                 (Some(v), Some(u)) => format!("{v} {u}"),
                 (Some(v), None) => v,
@@ -163,8 +155,8 @@ fn HomeItem(item: Item, connected: bool, send: Rc<dyn Fn(String, Action)>) {
             );
         }
         ItemKind::Binary { on, class } => {
-            let (text, alarm) = binary_text(on, class.as_deref(), &name);
-            let smoke = matches!(class.as_deref(), Some("smoke" | "gas")) || name.to_lowercase().contains("duman");
+            let (text, alarm) = binary_text(on, class.as_deref());
+            let smoke = matches!(class.as_deref(), Some("smoke" | "gas"));
             ListItem(
                 headline_content = { Text(name.clone()) },
                 supporting_content = slot(kompozable_lambda!(move || Text(
@@ -242,7 +234,7 @@ fn Climate(
                     );
                     Text(
                         format!(
-                            "Oda: {}",
+                            "Ölçülen: {}",
                             current.map(|c| format!("{} °C", format_number(c))).unwrap_or_else(|| "—".into())
                         ),
                         style = MaterialTheme::typography().body_medium,

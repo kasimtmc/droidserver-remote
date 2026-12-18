@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Tab {
-    Home,
+    Controls,
     Devices,
     Live,
     Send,
@@ -34,7 +34,7 @@ pub fn ServerScreen(server: Server, identity: Identity, on_back: Option<Rc<dyn F
             }
         }
     });
-    let mut tab = remember(mutable_state_of(Tab::Home));
+    let mut tab = remember(mutable_state_of(Tab::Controls));
     let mut confirm = remember(mutable_state_of(false));
     let on_forget: Rc<dyn Fn()> = Rc::new(on_forget);
     let snap = snapshot.clone();
@@ -52,15 +52,18 @@ pub fn ServerScreen(server: Server, identity: Identity, on_back: Option<Rc<dyn F
                 modifier = Modifier.padding_hv(16.dp(), 4.dp()),
                 horizontal_arrangement = Arrangement::spaced_by(8.dp()),
                 content = {
-                    for (t, label) in
-                        [(Tab::Home, "Ev"), (Tab::Devices, "Bağlantılar"), (Tab::Live, "Canlı"), (Tab::Send, "Gönder")]
-                    {
+                    for (t, label) in [
+                        (Tab::Controls, "Alanım"),
+                        (Tab::Devices, "Bağlantılar"),
+                        (Tab::Live, "Canlı"),
+                        (Tab::Send, "Gönder"),
+                    ] {
                         FilterChip(selected = tab == t, on_click = { tab = t }, label = { Text(label) });
                     }
                 },
             );
             match tab {
-                Tab::Home => crate::home_view::HomeView(snap.clone(), session.clone()),
+                Tab::Controls => crate::controls_view::ControlsView(snap.clone(), session.clone()),
                 Tab::Devices => Devices(snap.clone()),
                 Tab::Live => Live(snap.clone(), session.clone()),
                 Tab::Send => SendPanel(session.clone(), snap.clone()),

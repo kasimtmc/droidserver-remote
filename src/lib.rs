@@ -4,7 +4,7 @@
 
 #![allow(non_snake_case)]
 
-mod home_view;
+mod controls_view;
 mod pair_screen;
 mod server_screen;
 mod session;
