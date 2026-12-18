@@ -113,7 +113,27 @@ DISCOVERY = {
     },
     "homeassistant/light/evsim/yatak_abajur/config": {
         "name": "Abajur", "uniq_id": "evsim_yatak_abajur", "schema": "json",
-        "stat_t": "evsim/yatak/abajur", "cmd_t": "evsim/yatak/abajur/set", "dev": dev("Yatak odası", "Abajur"),
+        "stat_t": "evsim/yatak/abajur", "cmd_t": "evsim/yatak/abajur/set", "brightness": True,
+        "supported_color_modes": ["color_temp"], "dev": dev("Yatak odası", "Abajur"),
+    },
+    # Adreslenebilir LED şerit (WLED benzeri): parlaklık, renk, efekt.
+    "homeassistant/light/evsim/serit/config": {
+        "name": None, "uniq_id": "evsim_serit", "schema": "json", "stat_t": "evsim/salon/serit",
+        "cmd_t": "evsim/salon/serit/set", "brightness": True, "supported_color_modes": ["rgb"], "effect": True,
+        "effect_list": ["Solid", "Rainbow", "Breathe", "Fire"], "dev": dev("Salon", "TV arkası LED"),
+    },
+    "homeassistant/cover/evsim/perde/config": {
+        "name": None, "uniq_id": "evsim_perde", "cmd_t": "evsim/salon/perde/set", "stat_t": "evsim/salon/perde/state",
+        "pos_t": "evsim/salon/perde/position", "set_pos_t": "evsim/salon/perde/position/set",
+        "dev": dev("Salon", "Perde"),
+    },
+    "homeassistant/fan/evsim/vantilator/config": {
+        "name": None, "uniq_id": "evsim_vantilator", "cmd_t": "evsim/yatak/fan/set", "stat_t": "evsim/yatak/fan",
+        "pct_cmd_t": "evsim/yatak/fan/hiz/set", "pct_stat_t": "evsim/yatak/fan/hiz", "dev": dev("Yatak odası", "Vantilatör"),
+    },
+    "homeassistant/lock/evsim/kapi/config": {
+        "name": None, "uniq_id": "evsim_kapi", "cmd_t": "evsim/giris/kilit/set", "stat_t": "evsim/giris/kilit",
+        "dev": dev("Giriş", "Kapı kilidi"),
     },
 }
 
@@ -142,7 +162,8 @@ def main():
     if o.temizle:
         topics = list(DISCOVERY) + SWITCHES + list(PLAIN) + [DOOR]
         topics += ["evsim/salon/lamba/state", "evsim/salon/tv/state", "evsim/salon/iklim", "evsim/mutfak/duman",
-                   "evsim/yatak/abajur", "evsim/kombi/mod", "evsim/kombi/hedef", "evsim/kombi/oda", "evsim/kombi/durum"]
+                   "evsim/yatak/abajur", "evsim/salon/serit", "evsim/salon/perde/state", "evsim/salon/perde/position",
+                   "evsim/yatak/fan", "evsim/yatak/fan/hiz", "evsim/giris/kilit", "evsim/kombi/mod", "evsim/kombi/hedef", "evsim/kombi/oda", "evsim/kombi/durum"]
         for t in topics:
             m.pub(t, b"")
         time.sleep(0.5)
@@ -150,7 +171,9 @@ def main():
         return
 
     state = {
-        "salon_lamba": "ON", "salon_tv": "OFF", "abajur": "OFF",
+        "salon_lamba": "ON", "salon_tv": "OFF", "abajur": "OFF", "abajur_bri": 180, "abajur_ct": 370,
+        "serit": {"state": "ON", "brightness": 150, "color": {"r": 255, "g": 80, "b": 0}, "effect": "Solid"},
+        "perde": 100, "fan": "OFF", "fan_hiz": 40, "kilit": "LOCKED",
         "mod": "heat", "hedef": 21.5, "oda": 19.5,
         "sicaklik": 21.0, "nem": 45.0, "duman": "0",
         **{t: "off" for t in SWITCHES}, **{t: v for t, v in PLAIN.items()}, DOOR: "off",
@@ -160,7 +183,13 @@ def main():
     def publish_all():
         m.pub("evsim/salon/lamba/state", state["salon_lamba"])
         m.pub("evsim/salon/tv/state", state["salon_tv"])
-        m.pub("evsim/yatak/abajur", {"state": state["abajur"], "brightness": 180})
+        m.pub("evsim/yatak/abajur", {"state": state["abajur"], "brightness": state["abajur_bri"], "color_temp": state["abajur_ct"]})
+        m.pub("evsim/salon/serit", state["serit"])
+        m.pub("evsim/salon/perde/position", str(state["perde"]))
+        m.pub("evsim/salon/perde/state", "open" if state["perde"] > 0 else "closed")
+        m.pub("evsim/yatak/fan", state["fan"])
+        m.pub("evsim/yatak/fan/hiz", str(state["fan_hiz"]))
+        m.pub("evsim/giris/kilit", state["kilit"])
         m.pub("evsim/salon/iklim", {"sicaklik": round(state["sicaklik"], 1), "nem": round(state["nem"])})
         m.pub("evsim/mutfak/duman", state["duman"])
         m.pub("evsim/kombi/mod", state["mod"])
@@ -176,7 +205,7 @@ def main():
     for t, cfg in DISCOVERY.items():
         m.pub(t, cfg)
     publish_all()
-    for f in ["evsim/+/+/set", "evsim/+/set", "evsim/kombi/+/set", "ev/+/+/set"]:
+    for f in ["evsim/+/+/set", "evsim/+/set", "evsim/+/+/+/set", "ev/+/+/set"]:
         m.sub(f)
     print("Ev simülatörü çalışıyor (Ctrl+C ile çık).", flush=True)
 
@@ -194,9 +223,36 @@ def main():
                 state["salon_tv"] = payload
             elif topic == "evsim/yatak/abajur/set":
                 try:
-                    state["abajur"] = json.loads(payload).get("state", state["abajur"])
+                    j = json.loads(payload)
+                    state["abajur"] = j.get("state", state["abajur"])
+                    state["abajur_bri"] = int(j.get("brightness", state["abajur_bri"]))
+                    state["abajur_ct"] = int(j.get("color_temp", state["abajur_ct"]))
+                except (ValueError, TypeError):
+                    pass
+            elif topic == "evsim/salon/serit/set":
+                try:
+                    j = json.loads(payload)
+                    for k in ("state", "brightness", "color", "effect"):
+                        if k in j:
+                            state["serit"][k] = j[k]
+                except (ValueError, TypeError):
+                    pass
+            elif topic == "evsim/salon/perde/set":
+                state["perde"] = {"OPEN": 100, "CLOSE": 0}.get(payload, state["perde"])
+            elif topic == "evsim/salon/perde/position/set":
+                try:
+                    state["perde"] = max(0, min(100, int(float(payload))))
                 except ValueError:
                     pass
+            elif topic == "evsim/yatak/fan/set":
+                state["fan"] = "ON" if payload.upper() == "ON" else "OFF"
+            elif topic == "evsim/yatak/fan/hiz/set":
+                try:
+                    state["fan_hiz"] = max(0, min(100, int(float(payload))))
+                except ValueError:
+                    pass
+            elif topic == "evsim/giris/kilit/set" and payload in ("LOCK", "UNLOCK"):
+                state["kilit"] = "LOCKED" if payload == "LOCK" else "UNLOCKED"
             elif topic == "evsim/kombi/mod/set" and payload in ("off", "heat"):
                 state["mod"] = payload
             elif topic == "evsim/kombi/hedef/set":

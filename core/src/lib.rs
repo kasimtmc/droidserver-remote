@@ -5,8 +5,8 @@
 //! Kanalın ucu telefondaki DroidServer'dır; aradaki aktarıcılar (Cloudflare, playit) yalnız şifreli baytları görür.
 //! Kendi kriptomuz yoktur: Noise `snow` ile, TLS (yalnız Cloudflare'in WebSocket'i için) `rustls` ile.
 
+pub mod area;
 pub mod channel;
-pub mod controls;
 pub mod error;
 pub mod mqtt;
 pub mod pairing;

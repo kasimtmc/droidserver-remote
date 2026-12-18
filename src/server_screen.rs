@@ -63,7 +63,7 @@ pub fn ServerScreen(server: Server, identity: Identity, on_back: Option<Rc<dyn F
                 },
             );
             match tab {
-                Tab::Controls => crate::controls_view::ControlsView(snap.clone(), session.clone()),
+                Tab::Controls => crate::area_view::AreaView(snap.clone(), session.clone()),
                 Tab::Devices => Devices(snap.clone()),
                 Tab::Live => Live(snap.clone(), session.clone()),
                 Tab::Send => SendPanel(session.clone(), snap.clone()),
