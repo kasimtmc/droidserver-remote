@@ -4,6 +4,7 @@
 
 use crate::store::{self, Server};
 use droidserver_remote_core::channel::Identity;
+use droidserver_remote_core::home::{Action, Home, Room};
 use droidserver_remote_core::mqtt::{Message, Mqtt, MqttWriter};
 use droidserver_remote_core::remote::{Remote, Status};
 use std::collections::VecDeque;
@@ -29,6 +30,8 @@ pub struct Snapshot {
     pub status: Option<Status>,
     /// En yenisi başta.
     pub messages: Vec<Message>,
+    /// Ev görünümü: odalar ve öğeler.
+    pub rooms: Vec<Room>,
 }
 
 struct Shared {
@@ -37,6 +40,7 @@ struct Shared {
     link: Mutex<Link>,
     status: Mutex<Option<Status>>,
     messages: Mutex<VecDeque<Message>>,
+    home: Mutex<Home>,
     writer: Mutex<Option<MqttWriter>>,
     remote: Mutex<Option<Remote>>,
 }
@@ -64,6 +68,7 @@ impl Session {
             link: Mutex::new(Link::Connecting),
             status: Mutex::new(None),
             messages: Mutex::new(VecDeque::new()),
+            home: Mutex::new(Home::new()),
             writer: Mutex::new(None),
             remote: Mutex::new(None),
         });
@@ -85,12 +90,19 @@ impl Session {
             link: self.shared.link.lock().unwrap().clone(),
             status: self.shared.status.lock().unwrap().clone(),
             messages: self.shared.messages.lock().unwrap().iter().cloned().collect(),
+            rooms: self.shared.home.lock().unwrap().rooms(),
         }
     }
 
     pub fn publish(&self, topic: &str, payload: &str) -> Result<(), String> {
         let w = self.shared.writer.lock().unwrap().clone().ok_or("Bağlı değil")?;
         w.publish(topic.trim(), payload.as_bytes(), false).map_err(|e| e.to_string())
+    }
+
+    /// Ev öğesine komut (anahtar, kombi hedefi ya da kipi).
+    pub fn command(&self, key: &str, action: &Action) -> Result<(), String> {
+        let (topic, payload) = self.shared.home.lock().unwrap().command(key, action).ok_or("Bu öğe komut almıyor")?;
+        self.publish(&topic, &payload)
     }
 
     pub fn clear(&self) {
@@ -160,6 +172,7 @@ fn serve(shared: &Shared, remote: &Remote) -> String {
         }
         match mqtt.poll(Duration::from_millis(500)) {
             Ok(Some(m)) => {
+                shared.home.lock().unwrap().ingest(&m.topic, &m.payload);
                 let mut q = shared.messages.lock().unwrap();
                 q.push_front(m);
                 q.truncate(KEEP);

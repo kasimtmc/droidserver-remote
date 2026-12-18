@@ -7,6 +7,7 @@
 
 pub mod channel;
 pub mod error;
+pub mod home;
 pub mod mqtt;
 pub mod pairing;
 pub mod remote;
