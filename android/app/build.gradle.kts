@@ -22,7 +22,7 @@ val appId: String? = providers.gradleProperty("kompozr.applicationId").orNull
 val appLabel: String = providers.gradleProperty("kompozr.label").orElse("DroidServer Remote").get()
 // Sürüm: `-PappVersion=1.2.3` (yayın iş akışı etiketten verir; Cargo.toml'daki sürümle aynı olmalı).
 val appVersion: String = providers.gradleProperty("appVersion")
-    .orElse(providers.gradleProperty("kompozr.versionName")).orElse("0.1.0").get()
+    .orElse(providers.gradleProperty("kompozr.versionName")).orElse("0.2.0").get()
 
 // versionCode DroidServer'daki gibi: 1.2.3 → 1020399, 1.3.0-beta.1 → 1030001.
 fun versionCodeOf(version: String): Int {

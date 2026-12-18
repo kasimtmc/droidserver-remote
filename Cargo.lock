@@ -408,7 +408,7 @@ dependencies = [
 
 [[package]]
 name = "droidserver-remote"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "droidserver-remote-core",
  "kompoz",
@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "droidserver-remote-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64",
  "rustls",
