@@ -85,6 +85,8 @@ jobs:
         with:
           name: android
           path: dist/
+          # Yalnız sonraki işe aktarılan ara dosya; asıl kopya Releases'te (Actions depolama kotası)
+          retention-days: 1
 
       - name: İmza anahtarını sil
         if: always()
@@ -118,6 +120,8 @@ jobs:
         with:
           name: linux
           path: dist/
+          # Yalnız sonraki işe aktarılan ara dosya; asıl kopya Releases'te (Actions depolama kotası)
+          retention-days: 1
 
   release:
     needs: [version, android, linux]
