@@ -3,10 +3,20 @@
 [English](README.en.md)
 
 [DroidServer](https://plyground.org/droidserver/)'a evin dışından **uçtan uca şifreli** bağlanan ücretsiz istemci.
-Önce MQTT: cihazlarınızı görün, canlı mesajları izleyin, komut gönderin. Aradaki aktarıcılar (Cloudflare, playit)
-içeriği göremez. Rust ve [KompozR](https://github.com/kasimtmc/KompozR) ile yazılır; Android ve Linux'ta aynı kod.
+Aradaki aktarıcılar (Cloudflare, playit) içeriği göremez. Rust ve [KompozR](https://github.com/kasimtmc/KompozR) ile
+yazılır; Android ve Linux'ta aynı kod.
 
-> **Durum:** ilk sürüm.
+> **Durum:** 0.2.0. Alanım için DroidServer 1.2 ya da üstü gerekir.
+
+## Neler yapar?
+
+- **Alanım:** DroidServer'da tanımladığınız bölümler ve cihazlar (ışık, anahtar, sensör, termostat, perde, kilit,
+  alarm…) kartlar hâlinde görünür ve doğrudan kontrol edilir. Remote hiçbir ad varsaymaz: bölümler, cihazlar ve
+  işlevler DroidServer'da düzenlenir, Remote yalnız DroidServer'ın yayınladığı alanı çizer.
+- **Bağlantılar:** broker'a bağlı MQTT cihazları ve mesaj sayıları.
+- **Canlı:** tüm konulardaki son mesajlar, geldikçe (tutulan mesajlar işaretli).
+- **Gönder:** herhangi bir konuya elle mesaj.
+- Birden çok sunucu: her yerin DroidServer'ı ayrı sunucu olarak eklenir.
 
 ## Nasıl çalışır?
 

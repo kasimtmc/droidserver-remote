@@ -3,11 +3,20 @@
 [Türkçe](README.md)
 
 A free client that connects to [DroidServer](https://plyground.org/droidserver/) from outside your home over an
-**end-to-end encrypted** channel. MQTT first: see your devices, watch live messages, send commands. Relays in between
-(Cloudflare, playit) cannot read the content. Written in Rust with [KompozR](https://github.com/kasimtmc/KompozR); the
+**end-to-end encrypted** channel. Relays in between (Cloudflare, playit) cannot read the content. Written in Rust with [KompozR](https://github.com/kasimtmc/KompozR); the
 same code on Android and Linux.
 
-> **Status:** first release.
+> **Status:** 0.2.0. My area needs DroidServer 1.2 or later.
+
+## What it does
+
+- **My area** (Alanım): the sections and devices you defined in DroidServer (lights, switches, sensors, thermostats,
+  covers, locks, alarms…) appear as cards and are controlled directly. Remote assumes no names: sections, devices and
+  functions are edited in DroidServer, and Remote only draws the area DroidServer publishes.
+- **Connections** (Bağlantılar): the MQTT devices connected to the broker and their message counts.
+- **Live** (Canlı): the latest messages on all topics as they arrive (retained ones marked).
+- **Send** (Gönder): a message to any topic by hand.
+- Several servers: each place's DroidServer is added as a separate server.
 
 ## How it works
 
