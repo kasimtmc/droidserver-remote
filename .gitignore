@@ -4,3 +4,14 @@
 /android/app/build
 /android/local.properties
 /android/.kotlin
+
+# Ajan talimatları, bellekleri ve devir belgeleri yalnız yerelde kalır
+CLAUDE.md
+AGENTS.md
+GEMINI.md
+.claude/
+.codex/
+.gemini/
+PLAN.md
+*devir*.md
+*handoff*.md
